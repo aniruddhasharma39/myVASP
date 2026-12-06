@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "140327995729",
+    "project_id": "myvasp-183c1",
+    "storage_bucket": "myvasp-183c1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:140327995729:android:836aa54a38464cd0fbeb70",
+        "android_client_info": {
+          "package_name": "com.example.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9JddINX1oOFFf5brJ_9GkU_5YHx181kU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
