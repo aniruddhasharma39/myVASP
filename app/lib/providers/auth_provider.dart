@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/storage_service.dart';
 
 class AuthProvider with ChangeNotifier {
@@ -26,6 +27,7 @@ class AuthProvider with ChangeNotifier {
       final data = await _apiService.login(email, password);
       if (data.containsKey('user')) {
         _currentUser = UserModel.fromJson(data['user']);
+        PushNotificationService.syncToken();
       }
       _isLoading = false;
       notifyListeners();
@@ -70,6 +72,7 @@ class AuthProvider with ChangeNotifier {
     try {
       final profileData = await _apiService.getEmployeeProfile();
       _currentUser = UserModel.fromJson(profileData);
+      PushNotificationService.syncToken();
       notifyListeners();
       return true;
     } catch (_) {

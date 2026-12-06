@@ -57,6 +57,7 @@ model User {
   reviewedReimbursements   ReimbursementRequest[]     @relation("ClaimReviewer")
   settlementsReceived      ReimbursementSettlement[]  @relation("SettlementEmployee")
   settlementsProcessed     ReimbursementSettlement[]  @relation("SettlementProcessor")
+  fcmTokens                FcmToken[]
 
   @@map("users")
 }
@@ -801,4 +802,18 @@ model SettlementAllocation {
   @@index([settlement_id])
   @@index([request_id])
   @@map("settlement_allocations")
+}
+
+model FcmToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  user_id    String   @db.Uuid
+  token      String   @unique
+  platform   String   @default("android")
+  updated_at DateTime @updatedAt @db.Timestamptz
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("fcm_tokens")
 }

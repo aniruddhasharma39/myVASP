@@ -504,6 +504,15 @@ class ApiService {
     _handleResponse(response);
   }
 
+  Future<void> registerFcmToken(String token, {String platform = 'android'}) async {
+    final response = await http.post(
+      Uri.parse(ApiConfig.workforceFcmToken),
+      headers: await _getHeaders(),
+      body: jsonEncode({'token': token, 'platform': platform}),
+    );
+    _handleResponse(response);
+  }
+
   // --- Procurement & Orders ---
   Future<List<dynamic>> getOrderCategories({bool includeInactive = false}) async {
     final uri = Uri.parse(ApiConfig.orderCategories).replace(

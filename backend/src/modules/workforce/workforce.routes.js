@@ -21,8 +21,9 @@ router.get('/exceptions', workforceController.listExceptions);
 router.post('/exceptions', workforceController.createException);
 router.patch('/exceptions/:id/review', authorize('ADMIN'), workforceController.reviewException);
 
-// Notifications
+// Notifications & FCM Push Tokens
 router.get('/notifications', workforceController.getNotifications);
 router.patch('/notifications/:id/read', workforceController.markNotificationRead);
+router.post('/fcm-token', workforceController.registerFcmToken);
 
 module.exports = router;

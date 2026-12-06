@@ -110,6 +110,15 @@ async function markNotificationRead(req, res, next) {
   }
 }
 
+async function registerFcmToken(req, res, next) {
+  try {
+    const rec = await workforceService.registerFcmToken(req.user, req.body);
+    return sendSuccess(res, rec, 200, 'FCM token registered.');
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getTodaySession,
   checkIn,
@@ -121,5 +130,6 @@ module.exports = {
   listExceptions,
   reviewException,
   getNotifications,
-  markNotificationRead
+  markNotificationRead,
+  registerFcmToken
 };

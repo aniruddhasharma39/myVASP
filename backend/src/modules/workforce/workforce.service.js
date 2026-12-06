@@ -1,6 +1,7 @@
 const prisma = require('../../config/db');
 const { getLocalDateString } = require('../../utils/attendanceCalculator');
 const { logAudit, createNotification } = require('../../utils/auditLogger');
+const { notifyDelayedPunchIfApplicable } = require('../../utils/fcmSender');
 
 const TIMEZONE = 'Asia/Kolkata';
 
@@ -137,6 +138,12 @@ async function checkIn(user, source = 'WEB') {
     return sess;
   });
 
+  await notifyDelayedPunchIfApplicable({
+    userName: user.name || user.email,
+    eventType: 'CHECK_IN',
+    punchTime: now
+  });
+
   return enrichSession(created);
 }
 
@@ -203,6 +210,12 @@ async function checkOut(user) {
     });
 
     return sess;
+  });
+
+  await notifyDelayedPunchIfApplicable({
+    userName: user.name || user.email,
+    eventType: 'CHECK_OUT',
+    punchTime: now
   });
 
   return enrichSession(updated);
@@ -505,6 +518,17 @@ async function markNotificationRead(user, notificationId) {
   });
 }
 
+async function registerFcmToken(user, { token, platform = 'android' }) {
+  if (!token?.trim()) {
+    throw createErr('FCM token is required.', 400, 'VALIDATION_ERROR');
+  }
+  return prisma.fcmToken.upsert({
+    where: { token: token.trim() },
+    update: { user_id: user.id, platform },
+    create: { user_id: user.id, token: token.trim(), platform }
+  });
+}
+
 module.exports = {
   getTodaySession,
   checkIn,
@@ -516,5 +540,6 @@ module.exports = {
   listExceptions,
   reviewException,
   getMyNotifications,
-  markNotificationRead
+  markNotificationRead,
+  registerFcmToken
 };

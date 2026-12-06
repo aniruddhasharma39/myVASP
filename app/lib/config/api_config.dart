@@ -65,6 +65,7 @@ class ApiConfig {
   static String reviewException(String id) => '$baseUrl/api/workforce/exceptions/$id/review';
   static String get workforceNotifications => '$baseUrl/api/workforce/notifications';
   static String markNotificationRead(String id) => '$baseUrl/api/workforce/notifications/$id/read';
+  static String get workforceFcmToken => '$baseUrl/api/workforce/fcm-token';
 
   // Procurement & Orders
   static String get orders => '$baseUrl/api/orders';

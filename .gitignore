@@ -1,6 +1,8 @@
 # Secrets & Environment
 .env
 backend/.env
+backend/firebase-service-account.json
+*firebase-adminsdk*.json
 *.pem
 *.key
 *.crt

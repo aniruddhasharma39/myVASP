@@ -8,9 +8,11 @@ import 'providers/procurement_provider.dart';
 import 'providers/reimbursements_provider.dart';
 import 'providers/workforce_provider.dart';
 import 'screens/launch_screen.dart';
+import 'services/push_notification_service.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await PushNotificationService.init();
   runApp(const SmartAttendanceApp());
 }
 

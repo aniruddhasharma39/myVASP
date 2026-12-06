@@ -1,4 +1,5 @@
 const prisma = require('../../config/db');
+const { notifyDelayedPunchIfApplicable } = require('../../utils/fcmSender');
 
 async function recordPunch({ fingerprint_id, timestamp, sync_status }) {
   const numericFpId = parseInt(fingerprint_id, 10);
@@ -122,6 +123,12 @@ async function recordPunch({ fingerprint_id, timestamp, sync_status }) {
   } catch (notifErr) {
     console.warn('[Notification Error]', notifErr.message);
   }
+
+  await notifyDelayedPunchIfApplicable({
+    userName: user.name,
+    eventType: isEntry ? 'CHECK_IN' : 'CHECK_OUT',
+    punchTime: punchDate
+  });
 
   return {
     attendance_id: attendance.id,
