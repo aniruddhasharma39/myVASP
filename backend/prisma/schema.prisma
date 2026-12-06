@@ -1,0 +1,804 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+enum RegistrationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum SyncStatus {
+  LIVE
+  OFFLINE_SYNCED
+}
+
+model User {
+  id                  String             @id @default(uuid()) @db.Uuid
+  name                String
+  email               String             @unique
+  password_hash       String
+  role                Role               @default(EMPLOYEE)
+  registration_status RegistrationStatus @default(PENDING)
+  fingerprint_id      Int?               @unique
+  created_at          DateTime           @default(now()) @db.Timestamptz
+  accepted_at         DateTime?          @db.Timestamptz
+
+  attendances              Attendance[]
+  createdProjects          Project[]                  @relation("ProjectCreator")
+  primarySubProjects       SubProject[]               @relation("SubProjectPrimary")
+  subProjectCollaborations SubProjectCollaborator[]
+  assignedModules          ProjectModule[]            @relation("ModuleAssignee")
+  createdModules           ProjectModule[]            @relation("ModuleCreator")
+  attendanceSessions       AttendanceSession[]
+  dailyContributions       DailyContribution[]
+  attendanceExceptions     AttendanceException[]      @relation("ExceptionUser")
+  reviewedExceptions       AttendanceException[]      @relation("ExceptionReviewer")
+  deadlineRevisions        DeadlineRevision[]
+  extensionRequests        DeadlineExtensionRequest[] @relation("ExtensionRequester")
+  reviewedExtensions       DeadlineExtensionRequest[] @relation("ExtensionReviewer")
+  auditLogs                AuditLog[]
+  notifications            Notification[]
+  ordersPlaced             Order[]                    @relation("OrderPlacedBy")
+  ordersCreated            Order[]                    @relation("OrderCreatedBy")
+  ordersPaid               Order[]                    @relation("OrderPaidBy")
+  goodsReceipts            GoodsReceipt[]
+  reimbursements           ReimbursementRequest[]     @relation("ClaimEmployee")
+  reviewedReimbursements   ReimbursementRequest[]     @relation("ClaimReviewer")
+  settlementsReceived      ReimbursementSettlement[]  @relation("SettlementEmployee")
+  settlementsProcessed     ReimbursementSettlement[]  @relation("SettlementProcessor")
+
+  @@map("users")
+}
+
+model Attendance {
+  id          String     @id @default(uuid()) @db.Uuid
+  user_id     String     @db.Uuid
+  punch_time  DateTime   @db.Timestamptz
+  sync_status SyncStatus @default(LIVE)
+  is_manual   Boolean    @default(false)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, punch_time])
+  @@index([user_id])
+  @@index([punch_time])
+  @@map("attendance")
+}
+
+model MonthConfig {
+  id                     String   @id @default(uuid()) @db.Uuid
+  year                   Int
+  month                  Int
+  work_start_time        String?  @default("09:00")
+  work_end_time          String?  @default("18:00")
+  punch_time_limit       String?  @default("09:30")
+  arrival_window_start   String?  @default("08:30")
+  arrival_window_end     String?  @default("10:30")
+  departure_window_start String?  @default("17:30")
+  departure_window_end   String?  @default("20:00")
+  half_day_cutoff        String?  @default("13:00")
+  working_hours          Float?   @default(8.0)
+  holidays               Json?    @default("[]")
+  half_days              Json?    @default("[]")
+  working_days_pattern   String   @default("ALL_DAYS")
+  schedule_overrides     Json?    @default("{}")
+  updated_at             DateTime @updatedAt @db.Timestamptz
+
+  @@unique([year, month])
+  @@map("month_configs")
+}
+
+model Notification {
+  id          String   @id @default(uuid()) @db.Uuid
+  user_id     String?  @db.Uuid
+  user_name   String
+  type        String
+  title       String?
+  message     String
+  target_type String?  // PROJECT, SUB_PROJECT, MODULE, ATTENDANCE, EXTENSION_REQUEST
+  target_id   String?
+  is_read     Boolean  @default(false)
+  timestamp   DateTime @default(now()) @db.Timestamptz
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  user User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([timestamp])
+  @@index([user_id, is_read])
+  @@map("notifications")
+}
+
+model Project {
+  id                     String    @id @default(uuid()) @db.Uuid
+  project_code           String    @unique
+  name                   String
+  client_name            String
+  description            String
+  status                 String    @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, ON_HOLD, COMPLETED, ARCHIVED
+  original_deadline      DateTime  @db.Timestamptz
+  current_deadline       DateTime  @db.Timestamptz
+  actual_completion_date DateTime? @db.Timestamptz
+  budget_paise           Int?
+  is_archived            Boolean   @default(false)
+  created_by_id          String?   @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamptz
+  updated_at             DateTime  @updatedAt @db.Timestamptz
+
+  createdBy         User?              @relation("ProjectCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
+  subProjects       SubProject[]
+  deadlineRevisions DeadlineRevision[]
+  contributions     DailyContribution[]
+  orderAllocations  OrderAllocation[]
+  reimbursements    ReimbursementRequest[]
+
+  @@index([is_archived, status])
+  @@map("projects")
+}
+
+model SubProject {
+  id                     String    @id @default(uuid()) @db.Uuid
+  project_id             String    @db.Uuid
+  name                   String
+  description            String?
+  primary_assignee_id    String    @db.Uuid
+  status                 String    @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, ON_HOLD, COMPLETED, ARCHIVED
+  original_deadline      DateTime  @db.Timestamptz
+  current_deadline       DateTime  @db.Timestamptz
+  actual_completion_date DateTime? @db.Timestamptz
+  budget_paise           Int?
+  is_archived            Boolean   @default(false)
+  created_by_id          String?   @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamptz
+  updated_at             DateTime  @updatedAt @db.Timestamptz
+
+  project           Project                    @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  primaryAssignee   User                       @relation("SubProjectPrimary", fields: [primary_assignee_id], references: [id], onDelete: Restrict)
+  collaborators     SubProjectCollaborator[]
+  modules           ProjectModule[]
+  deadlineRevisions DeadlineRevision[]
+  extensionRequests DeadlineExtensionRequest[]
+  contributions     DailyContribution[]
+  orderAllocations  OrderAllocation[]
+  reimbursements    ReimbursementRequest[]
+
+  @@index([project_id])
+  @@index([primary_assignee_id])
+  @@map("sub_projects")
+}
+
+model SubProjectCollaborator {
+  id             String   @id @default(uuid()) @db.Uuid
+  sub_project_id String   @db.Uuid
+  user_id        String   @db.Uuid
+  role           String   @default("COLLABORATOR")
+  assigned_at    DateTime @default(now()) @db.Timestamptz
+
+  subProject SubProject @relation(fields: [sub_project_id], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([sub_project_id, user_id])
+  @@index([user_id])
+  @@map("sub_project_collaborators")
+}
+
+model ProjectModule {
+  id                       String    @id @default(uuid()) @db.Uuid
+  sub_project_id           String    @db.Uuid
+  name                     String
+  description              String?
+  objectives               String?
+  expected_deliverables    String?
+  acceptance_criteria      String?
+  priority                 String    @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  estimated_effort_hours   Float?    @default(8.0)
+  baseline_start_date      DateTime  @db.Timestamptz
+  baseline_end_date        DateTime  @db.Timestamptz
+  planned_start_date       DateTime  @db.Timestamptz
+  planned_end_date         DateTime  @db.Timestamptz
+  actual_start_date        DateTime? @db.Timestamptz
+  actual_completion_date   DateTime? @db.Timestamptz
+  progress_percent         Int       @default(0)
+  status                   String    @default("PLANNED") // NOT_STARTED, PLANNED, IN_PROGRESS, ON_HOLD, BLOCKED, UNDER_REVIEW, COMPLETED, CANCELLED
+  is_milestone             Boolean   @default(false)
+  is_important_deliverable Boolean   @default(false)
+  assigned_to_id           String?   @db.Uuid
+  created_by_id            String?   @db.Uuid
+  blocker_reason           String?
+  blocker_impact           String?
+  blocker_resolution_date  DateTime? @db.Timestamptz
+  completion_summary       String?
+  final_deliverables       String?
+  pending_observations     String?
+  review_feedback          String?
+  created_at               DateTime  @default(now()) @db.Timestamptz
+  updated_at               DateTime  @updatedAt @db.Timestamptz
+
+  subProject               SubProject                 @relation(fields: [sub_project_id], references: [id], onDelete: Cascade)
+  assignedTo               User?                      @relation("ModuleAssignee", fields: [assigned_to_id], references: [id], onDelete: SetNull)
+  createdBy                User?                      @relation("ModuleCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
+  dependenciesAsDependent  ModuleDependency[]         @relation("DependentModule")
+  dependenciesAsSource     ModuleDependency[]         @relation("SourceModule")
+  milestones               ModuleMilestone[]
+  notes                    ModuleNote[]
+  scheduleRevisions        ModuleScheduleRevision[]
+  contributions            DailyContribution[]
+  extensionRequests        DeadlineExtensionRequest[]
+  orderAllocations         OrderAllocation[]
+  procurementDependencies  ProcurementDependency[]
+  reimbursements           ReimbursementRequest[]
+
+  @@index([sub_project_id])
+  @@index([assigned_to_id])
+  @@index([status])
+  @@map("project_modules")
+}
+
+model ModuleDependency {
+  id                  String    @id @default(uuid()) @db.Uuid
+  source_module_id    String    @db.Uuid
+  dependent_module_id String    @db.Uuid
+  dependency_type     String    @default("FS") // FS, SS, FF, SF
+  lag_days            Int       @default(0)
+  description         String?
+  owner_name          String?
+  expected_resolution DateTime? @db.Timestamptz
+  status              String    @default("ACTIVE") // ACTIVE, RESOLVED, BLOCKING
+  created_at          DateTime  @default(now()) @db.Timestamptz
+
+  sourceModule    ProjectModule @relation("SourceModule", fields: [source_module_id], references: [id], onDelete: Cascade)
+  dependentModule ProjectModule @relation("DependentModule", fields: [dependent_module_id], references: [id], onDelete: Cascade)
+
+  @@unique([source_module_id, dependent_module_id])
+  @@index([dependent_module_id])
+  @@map("module_dependencies")
+}
+
+model ModuleMilestone {
+  id          String    @id @default(uuid()) @db.Uuid
+  module_id   String    @db.Uuid
+  title       String
+  target_date DateTime  @db.Timestamptz
+  is_reached  Boolean   @default(false)
+  reached_at  DateTime? @db.Timestamptz
+  created_at  DateTime  @default(now()) @db.Timestamptz
+
+  module ProjectModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@index([module_id])
+  @@map("module_milestones")
+}
+
+model ModuleNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  module_id   String   @db.Uuid
+  author_name String
+  note        String
+  note_date   DateTime @default(now()) @db.Timestamptz
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  module ProjectModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@index([module_id])
+  @@map("module_notes")
+}
+
+model ModuleScheduleRevision {
+  id              String   @id @default(uuid()) @db.Uuid
+  module_id       String   @db.Uuid
+  previous_start  DateTime @db.Timestamptz
+  previous_end    DateTime @db.Timestamptz
+  new_start       DateTime @db.Timestamptz
+  new_end         DateTime @db.Timestamptz
+  reason          String
+  changed_by_name String
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  module ProjectModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@index([module_id])
+  @@map("module_schedule_revisions")
+}
+
+model DeadlineRevision {
+  id                String   @id @default(uuid()) @db.Uuid
+  entity_type       String   // PROJECT, SUB_PROJECT
+  project_id        String?  @db.Uuid
+  sub_project_id    String?  @db.Uuid
+  previous_deadline DateTime @db.Timestamptz
+  revised_deadline  DateTime @db.Timestamptz
+  extension_days    Int
+  reason            String
+  revised_by_id     String?  @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  project    Project?    @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  subProject SubProject? @relation(fields: [sub_project_id], references: [id], onDelete: Cascade)
+  revisedBy  User?       @relation(fields: [revised_by_id], references: [id], onDelete: SetNull)
+
+  @@index([project_id])
+  @@index([sub_project_id])
+  @@map("deadline_revisions")
+}
+
+model DeadlineExtensionRequest {
+  id                 String    @id @default(uuid()) @db.Uuid
+  entity_type        String    // SUB_PROJECT, MODULE
+  sub_project_id     String?   @db.Uuid
+  module_id          String?   @db.Uuid
+  requested_by_id    String    @db.Uuid
+  current_deadline   DateTime  @db.Timestamptz
+  requested_deadline DateTime  @db.Timestamptz
+  reason             String
+  status             String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewed_by_id     String?   @db.Uuid
+  review_reason      String?
+  reviewed_at        DateTime? @db.Timestamptz
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  subProject  SubProject?    @relation(fields: [sub_project_id], references: [id], onDelete: Cascade)
+  module      ProjectModule? @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  requestedBy User           @relation("ExtensionRequester", fields: [requested_by_id], references: [id], onDelete: Cascade)
+  reviewedBy  User?          @relation("ExtensionReviewer", fields: [reviewed_by_id], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([requested_by_id])
+  @@map("deadline_extension_requests")
+}
+
+model AttendanceSession {
+  id                      String    @id @default(uuid()) @db.Uuid
+  user_id                 String    @db.Uuid
+  session_date            String    // YYYY-MM-DD in Asia/Kolkata
+  check_in_time           DateTime  @db.Timestamptz
+  check_out_time          DateTime? @db.Timestamptz
+  attempted_checkout_time DateTime? @db.Timestamptz
+  status                  String    @default("CHECKED_IN") // CHECKED_IN, CHECKED_OUT, EXCEPTION_PENDING
+  source                  String    @default("DEVICE") // DEVICE, WEB, ADMIN
+  created_at              DateTime  @default(now()) @db.Timestamptz
+  updated_at              DateTime  @updatedAt @db.Timestamptz
+
+  user          User                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  contributions DailyContribution[]
+  exceptions    AttendanceException[]
+
+  @@unique([user_id, session_date])
+  @@index([session_date])
+  @@map("attendance_sessions")
+}
+
+model DailyContribution {
+  id                  String    @id @default(uuid()) @db.Uuid
+  user_id             String    @db.Uuid
+  session_id          String    @db.Uuid
+  contribution_date   String    // YYYY-MM-DD
+  project_id          String?   @db.Uuid
+  sub_project_id      String?   @db.Uuid
+  module_id           String?   @db.Uuid
+  work_category       String    @default("PROJECT_MODULE") // PROJECT_MODULE, MEETING, TRAINING, ADMIN_WORK, RESEARCH, BLOCKED_SUPPORT
+  work_performed      String
+  previous_progress   Int       @default(0)
+  updated_progress    Int       @default(0)
+  time_spent_hours    Float?    @default(0.0)
+  module_status       String?
+  blockers_notes      String?
+  next_planned_action String?
+  attachment_url      String?
+  is_draft            Boolean   @default(false)
+  submitted_at        DateTime? @db.Timestamptz
+  created_at          DateTime  @default(now()) @db.Timestamptz
+
+  user       User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  session    AttendanceSession @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  project    Project?          @relation(fields: [project_id], references: [id], onDelete: SetNull)
+  subProject SubProject?       @relation(fields: [sub_project_id], references: [id], onDelete: SetNull)
+  module     ProjectModule?    @relation(fields: [module_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id, contribution_date])
+  @@index([project_id])
+  @@index([module_id])
+  @@index([session_id])
+  @@map("daily_contributions")
+}
+
+model AttendanceException {
+  id             String    @id @default(uuid()) @db.Uuid
+  user_id        String    @db.Uuid
+  session_id     String    @db.Uuid
+  exception_type String    // NO_PROJECT_ASSIGNED, MEETING_TRAINING, ADMIN_ACTIVITY, RESEARCH, BLOCKED_ALL_DAY, EMERGENCY, SYSTEM_FAILURE
+  reason         String
+  status         String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewed_by_id String?   @db.Uuid
+  review_reason  String?
+  reviewed_at    DateTime? @db.Timestamptz
+  created_at     DateTime  @default(now()) @db.Timestamptz
+
+  user       User              @relation("ExceptionUser", fields: [user_id], references: [id], onDelete: Cascade)
+  session    AttendanceSession @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  reviewedBy User?             @relation("ExceptionReviewer", fields: [reviewed_by_id], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([user_id])
+  @@map("attendance_exceptions")
+}
+
+model AuditLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  action          String
+  performed_by_id String?  @db.Uuid
+  entity_type     String
+  entity_id       String
+  previous_value  Json?
+  updated_value   Json?
+  reason          String?
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  performedBy User? @relation(fields: [performed_by_id], references: [id], onDelete: SetNull)
+
+  @@index([entity_type, entity_id])
+  @@index([created_at])
+  @@map("audit_logs")
+}
+
+model OrderCategory {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String   @unique
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz
+  orders     Order[]
+
+  @@map("order_categories")
+}
+
+model ExpenseCategory {
+  id         String                 @id @default(uuid()) @db.Uuid
+  name       String                 @unique
+  is_active  Boolean                @default(true)
+  created_at DateTime               @default(now()) @db.Timestamptz
+  claims     ReimbursementRequest[]
+  items      ReimbursementItem[]
+
+  @@map("expense_categories")
+}
+
+model Order {
+  id                    String    @id @default(uuid()) @db.Uuid
+  order_code            String    @unique
+  title                 String
+  description           String?
+  supplier_name         String
+  supplier_website      String?
+  external_order_ref    String?
+  category_id           String?   @db.Uuid
+  ordered_by_id         String    @db.Uuid
+  created_by_id         String    @db.Uuid
+  order_date            DateTime  @default(now()) @db.Timestamptz
+  original_eta          DateTime? @db.Timestamptz
+  current_eta           DateTime? @db.Timestamptz
+  actual_delivery_date  DateTime? @db.Timestamptz
+  order_status          String    @default("ORDERED")
+  payment_status        String    @default("UNPAID")
+  invoice_status        String    @default("NOT_AVAILABLE")
+  payment_source        String    @default("COMPANY_PAID")
+  payment_method        String?
+  payment_date          DateTime? @db.Timestamptz
+  payment_reference     String?
+  paid_by_id            String?   @db.Uuid
+  invoice_number        String?
+  invoice_date          DateTime? @db.Timestamptz
+  currency              String    @default("INR")
+  subtotal_paise        Int       @default(0)
+  tax_paise             Int       @default(0)
+  shipping_paise        Int       @default(0)
+  discount_paise        Int       @default(0)
+  total_paise           Int       @default(0)
+  paid_paise            Int       @default(0)
+  refunded_paise        Int       @default(0)
+  delivery_location     String?
+  delivery_instructions String?
+  is_general_resource   Boolean   @default(false)
+  is_archived           Boolean   @default(false)
+  created_at            DateTime  @default(now()) @db.Timestamptz
+  updated_at            DateTime  @updatedAt @db.Timestamptz
+
+  category          OrderCategory?          @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  orderedBy         User                    @relation("OrderPlacedBy", fields: [ordered_by_id], references: [id], onDelete: Restrict)
+  createdBy         User                    @relation("OrderCreatedBy", fields: [created_by_id], references: [id], onDelete: Restrict)
+  paidBy            User?                   @relation("OrderPaidBy", fields: [paid_by_id], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  allocations       OrderAllocation[]
+  shipments         OrderShipment[]
+  deliveryRevisions DeliveryDateRevision[]
+  receipts          GoodsReceipt[]
+  attachments       OrderAttachment[]
+  dependencies      ProcurementDependency[]
+  reimbursements    ReimbursementRequest[]
+  activities        OrderActivity[]
+
+  @@index([order_date])
+  @@index([ordered_by_id])
+  @@index([order_status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id               String  @id @default(uuid()) @db.Uuid
+  order_id         String  @db.Uuid
+  item_name        String
+  part_number      String?
+  specification    String?
+  quantity         Int     @default(1)
+  unit_price_paise Int     @default(0)
+  tax_paise        Int     @default(0)
+  discount_paise   Int     @default(0)
+  line_total_paise Int     @default(0)
+  received_qty     Int     @default(0)
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@map("order_items")
+}
+
+model OrderAllocation {
+  id              String  @id @default(uuid()) @db.Uuid
+  order_id        String  @db.Uuid
+  scope_type      String  @default("GENERAL") // GENERAL, PROJECT, SUB_PROJECT, MODULE
+  project_id      String? @db.Uuid
+  sub_project_id  String? @db.Uuid
+  module_id       String? @db.Uuid
+  allocated_paise Int     @default(0)
+
+  order      Order          @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  project    Project?       @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  subProject SubProject?    @relation(fields: [sub_project_id], references: [id], onDelete: Cascade)
+  module     ProjectModule? @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@index([project_id])
+  @@index([sub_project_id])
+  @@index([module_id])
+  @@map("order_allocations")
+}
+
+model OrderShipment {
+  id                 String    @id @default(uuid()) @db.Uuid
+  order_id           String    @db.Uuid
+  courier_name       String?
+  tracking_number    String?
+  tracking_url       String?
+  supplier_order_url String?
+  estimated_arrival  DateTime? @db.Timestamptz
+  status             String    @default("PENDING") // PENDING, IN_TRANSIT, DELIVERED
+  latest_event       String?
+  last_synced_at     DateTime? @db.Timestamptz
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@map("order_shipments")
+}
+
+model DeliveryDateRevision {
+  id            String   @id @default(uuid()) @db.Uuid
+  order_id      String   @db.Uuid
+  previous_eta  DateTime @db.Timestamptz
+  revised_eta   DateTime @db.Timestamptz
+  delay_days    Int      @default(0)
+  reason        String
+  updated_by_id String?  @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@map("delivery_date_revisions")
+}
+
+model GoodsReceipt {
+  id             String   @id @default(uuid()) @db.Uuid
+  order_id       String   @db.Uuid
+  received_by_id String   @db.Uuid
+  received_date  DateTime @default(now()) @db.Timestamptz
+  received_qty   Int      @default(0)
+  accepted_qty   Int      @default(0)
+  damaged_qty    Int      @default(0)
+  missing_qty    Int      @default(0)
+  condition      String   @default("GOOD")
+  remarks        String?
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  order      Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  receivedBy User  @relation(fields: [received_by_id], references: [id], onDelete: Restrict)
+
+  @@index([order_id])
+  @@map("goods_receipts")
+}
+
+model OrderAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  order_id       String   @db.Uuid
+  doc_type       String   @default("INVOICE")
+  file_name      String
+  file_data      String   // Base64 or secure URL
+  mime_type      String?
+  file_size      Int?
+  uploaded_by_id String?  @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@map("order_attachments")
+}
+
+model ProcurementDependency {
+  id                String   @id @default(uuid()) @db.Uuid
+  order_id          String   @db.Uuid
+  module_id         String   @db.Uuid
+  description       String?
+  mitigation_notes  String?
+  alternative_notes String?
+  status            String   @default("WAITING") // WAITING, DELAYED, RESOLVED
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  order  Order         @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  module ProjectModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@unique([order_id, module_id])
+  @@index([module_id])
+  @@map("procurement_dependencies")
+}
+
+model OrderActivity {
+  id          String   @id @default(uuid()) @db.Uuid
+  order_id    String   @db.Uuid
+  event_type  String
+  description String
+  actor_name  String
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@map("order_activities")
+}
+
+model ReimbursementRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  claim_code      String    @unique
+  employee_id     String    @db.Uuid
+  title           String
+  description     String?
+  expense_date    DateTime  @db.Timestamptz
+  currency        String    @default("INR")
+  payment_method  String?
+  transaction_ref String?
+  linked_order_id String?   @db.Uuid
+  scope_type      String    @default("GENERAL")
+  project_id      String?   @db.Uuid
+  sub_project_id  String?   @db.Uuid
+  module_id       String?   @db.Uuid
+  category_id     String?   @db.Uuid
+  requested_paise Int       @default(0)
+  approved_paise  Int       @default(0)
+  settled_paise   Int       @default(0)
+  status          String    @default("SUBMITTED")
+  review_reason   String?
+  reviewed_by_id  String?   @db.Uuid
+  reviewed_at     DateTime? @db.Timestamptz
+  no_doc_reason   String?
+  submitted_at    DateTime? @db.Timestamptz
+  created_at      DateTime  @default(now()) @db.Timestamptz
+  updated_at      DateTime  @updatedAt @db.Timestamptz
+
+  employee              User                      @relation("ClaimEmployee", fields: [employee_id], references: [id], onDelete: Restrict)
+  reviewedBy            User?                     @relation("ClaimReviewer", fields: [reviewed_by_id], references: [id], onDelete: SetNull)
+  linkedOrder           Order?                    @relation(fields: [linked_order_id], references: [id], onDelete: SetNull)
+  project               Project?                  @relation(fields: [project_id], references: [id], onDelete: SetNull)
+  subProject            SubProject?               @relation(fields: [sub_project_id], references: [id], onDelete: SetNull)
+  module                ProjectModule?            @relation(fields: [module_id], references: [id], onDelete: SetNull)
+  category              ExpenseCategory?          @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  items                 ReimbursementItem[]
+  attachments           ReimbursementAttachment[]
+  reviews               ReimbursementReview[]
+  settlementAllocations SettlementAllocation[]
+
+  @@index([employee_id, status])
+  @@index([linked_order_id])
+  @@index([project_id])
+  @@map("reimbursement_requests")
+}
+
+model ReimbursementItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  request_id       String   @db.Uuid
+  category_id      String?  @db.Uuid
+  expense_date     DateTime @db.Timestamptz
+  description      String
+  amount_paise     Int      @default(0)
+  approved_paise   Int      @default(0)
+  status           String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  rejection_reason String?
+
+  request  ReimbursementRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
+  category ExpenseCategory?     @relation(fields: [category_id], references: [id], onDelete: SetNull)
+
+  @@index([request_id])
+  @@map("reimbursement_items")
+}
+
+model ReimbursementAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  request_id     String   @db.Uuid
+  doc_type       String   @default("RECEIPT")
+  file_name      String
+  file_data      String
+  file_size      Int?
+  uploaded_by_id String?  @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  request ReimbursementRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
+
+  @@index([request_id])
+  @@map("reimbursement_attachments")
+}
+
+model ReimbursementReview {
+  id          String   @id @default(uuid()) @db.Uuid
+  request_id  String   @db.Uuid
+  action      String
+  reason      String?
+  reviewer_id String?  @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  request ReimbursementRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
+
+  @@index([request_id])
+  @@map("reimbursement_reviews")
+}
+
+model ReimbursementSettlement {
+  id              String   @id @default(uuid()) @db.Uuid
+  settlement_code String   @unique
+  employee_id     String   @db.Uuid
+  total_paise     Int      @default(0)
+  payment_date    DateTime @default(now()) @db.Timestamptz
+  payment_method  String
+  transaction_ref String
+  remarks         String?
+  processed_by_id String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  employee    User                   @relation("SettlementEmployee", fields: [employee_id], references: [id], onDelete: Restrict)
+  processedBy User                   @relation("SettlementProcessor", fields: [processed_by_id], references: [id], onDelete: Restrict)
+  allocations SettlementAllocation[]
+
+  @@index([employee_id])
+  @@map("reimbursement_settlements")
+}
+
+model SettlementAllocation {
+  id              String @id @default(uuid()) @db.Uuid
+  settlement_id   String @db.Uuid
+  request_id      String @db.Uuid
+  allocated_paise Int    @default(0)
+
+  settlement ReimbursementSettlement @relation(fields: [settlement_id], references: [id], onDelete: Cascade)
+  request    ReimbursementRequest    @relation(fields: [request_id], references: [id], onDelete: Cascade)
+
+  @@index([settlement_id])
+  @@index([request_id])
+  @@map("settlement_allocations")
+}

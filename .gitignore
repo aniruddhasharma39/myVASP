@@ -1,0 +1,19 @@
+# Secrets & Environment
+.env
+backend/.env
+*.pem
+*.key
+*.crt
+firmware/SmartAttendanceFirmware/secrets.h
+
+# Dependencies & Build Artifacts
+node_modules/
+backend/node_modules/
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+*.zip
+*.log
+.DS_Store
+Thumbs.db
