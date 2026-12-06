@@ -1,5 +1,7 @@
 const fs = require('fs');
 const path = require('path');
+const { initializeApp, cert, getApps } = require('firebase-admin/app');
+const { getMessaging: getAdminMessaging } = require('firebase-admin/messaging');
 const prisma = require('../config/db');
 const { getLocalDateString } = require('./attendanceCalculator');
 
@@ -7,9 +9,8 @@ let firebaseApp = null;
 
 function getMessaging() {
   if (firebaseApp) {
-    return require('firebase-admin').messaging(firebaseApp);
+    return getAdminMessaging(firebaseApp);
   }
-  const admin = require('firebase-admin');
   const serviceAccountPath = path.resolve(__dirname, '../../firebase-service-account.json');
   const rawEnv = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 
@@ -32,14 +33,12 @@ function getMessaging() {
     return null;
   }
 
-  if (admin.apps.length === 0) {
-    firebaseApp = admin.initializeApp({
-      credential: admin.credential.cert(credentialObj)
-    });
-  } else {
-    firebaseApp = admin.apps[0];
-  }
-  return admin.messaging(firebaseApp);
+  const existing = getApps();
+  firebaseApp =
+    existing.length === 0
+      ? initializeApp({ credential: cert(credentialObj) })
+      : existing[0];
+  return getAdminMessaging(firebaseApp);
 }
 
 function parseMinutes(hhmm, fallback) {
