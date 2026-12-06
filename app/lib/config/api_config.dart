@@ -2,9 +2,9 @@ import 'package:flutter/foundation.dart';
 
 class ApiConfig {
   static String get baseUrl {
-    if (kIsWeb) return 'http://localhost:5000';
-    if (defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:5000';
-    return 'http://localhost:5000';
+    if (kIsWeb) return 'http://13.234.106.118:5001';
+    if (defaultTargetPlatform == TargetPlatform.android) return 'http://13.234.106.118:5001';
+    return 'http://13.234.106.118:5001';
   }
 
   // Auth endpoints
