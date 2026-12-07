@@ -1,10 +1,19 @@
 #include "network_manager.h"
 #include "display.h"
+#include "ota_manager.h"
+#include "rtc_manager.h"
 #include "secrets.h"
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include <esp_sntp.h>
 #include <time.h>
+
+static volatile bool ntpRtcSyncPending = false;
+void onNtpTimeSynced(struct timeval* tv) {
+  (void)tv;
+  ntpRtcSyncPending = true;
+}
 
 // Dedicated TLS Client for AWS IoT Core (MQTTS on port 8883)
 WiFiClientSecure netClientTls;
@@ -27,8 +36,13 @@ bool ntpLoggedSync = false;
 bool certsConfigured = false;
 bool wasWifiConnected = false;
 
-// Internal MQTT message dispatcher for incoming enrollment requests
+// Internal MQTT message dispatcher for incoming enrollment & OTA requests
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  if (strncmp(topic, "$aws/things/", 12) == 0) {
+    otaOnMqttMessage(mqttClient, topic, payload, length);
+    return;
+  }
+
   if (strcmp(topic, TOPIC_ENROLL) == 0) {
     StaticJsonDocument<256> doc;
     DeserializationError error = deserializeJson(doc, payload, length);
@@ -103,7 +117,7 @@ void networkInit(EnrollCommandCallback onEnrollCmd) {
   // Configure MQTT with AWS IoT Core endpoint & port 8883
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setCallback(onMqttMessage);
-  mqttClient.setBufferSize(512);
+  mqttClient.setBufferSize(2048);
   mqttClient.setKeepAlive(60);
   mqttClient.setSocketTimeout(15);      // 15 seconds PubSubClient socket timeout
   netClientTls.setTimeout(15000);       // 15,000 ms (15 seconds) TLS socket timeout
@@ -147,6 +161,7 @@ void reconnectMqtt() {
     char subLog[64];
     snprintf(subLog, sizeof(subLog), "Subscribed to %s (QoS 1)", TOPIC_ENROLL);
     displayLog("AWS IoT", subLog);
+    otaSubscribe(mqttClient);
     mqttReconnectInterval = 10000; // Reset backoff delay on success
   } else {
     netClientTls.stop(); // Cleanly close socket so next retry does not get dirty socket reset
@@ -192,8 +207,16 @@ void networkLoop() {
   if (isConnected) {
     if (!ntpConfigured) {
       displayLog("NTP", "Synchronizing system clock via NTP (pool.ntp.org)...");
+      sntp_set_time_sync_notification_cb(onNtpTimeSynced);
       configTime(TIMEZONE_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
       ntpConfigured = true;
+    }
+
+    if (ntpRtcSyncPending) {
+      ntpRtcSyncPending = false;
+      if (rtcWriteFromSystemClock()) {
+        displayLog("RTC", "Calibrated RTC clock from NTP network time.");
+      }
     }
 
     if (ntpConfigured && !ntpLoggedSync && timeIsSynced()) {
@@ -209,8 +232,10 @@ void networkLoop() {
         lastMqttAttempt = millis();
         reconnectMqtt();
       }
+      otaTick(mqttClient);
     } else {
       mqttClient.loop();
+      otaTick(mqttClient);
     }
   } else {
     if (millis() - lastWifiAttempt > 8000) {
@@ -256,6 +281,10 @@ String timeGetIso8601Utc() {
   char buf[30];
   strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &timeinfo);
   return String(buf);
+}
+
+void networkCheckOtaJobs() {
+  otaPollJobs(mqttClient);
 }
 
 int networkPostPunch(int fingerprintId, const char* isoTimestamp, const char* syncStatus) {

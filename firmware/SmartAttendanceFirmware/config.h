@@ -14,6 +14,17 @@
 #define I2C_SCL_PIN 22
 
 // =========================================================================
+// BUZZER & RTC CONFIGURATION
+// =========================================================================
+#define BUZZER_PIN    25
+#define RTC_I2C_ADDR  0x68 // DS3231 / DS1307 sharing I2C (SDA=21, SCL=22)
+
+// =========================================================================
+// FIRMWARE VERSION & OTA (Use Minimal SPIFFS 1.9MB APP with OTA)
+// =========================================================================
+#define FW_VERSION "1.0.0"
+
+// =========================================================================
 // HARDWARE PINS - R307S FINGERPRINT SENSOR (UART2)
 // =========================================================================
 #define SENSOR_RX_PIN 26 // ESP32 GPIO18 connects to Sensor TX (Green wire)
@@ -38,9 +49,9 @@
 // Set to true for HTTPS / TLS, false for plain HTTP (local testing)
 #define USE_TLS false
 
-// Backend server IP or hostname (computer's local Wi-Fi IP)
-#define BACKEND_HOST "192.168.29.54"
-#define BACKEND_PORT 5000
+// Backend server IP or hostname (EC2 live backend)
+#define BACKEND_HOST "13.234.106.118"
+#define BACKEND_PORT 5001
 
 // Device secret key sent in x-device-key header
 #define DEVICE_KEY "esp32_device_secret_key_12345"

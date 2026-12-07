@@ -15,10 +15,13 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "buzzer.h"
 #include "display.h"
 #include "offline_storage.h"
 #include "fingerprint_manager.h"
 #include "network_manager.h"
+#include "ota_manager.h"
+#include "rtc_manager.h"
 
 // State tracking for double-punch prevention
 int lastPunchedFpId = -1;
@@ -263,33 +266,49 @@ void handleSerialCommands() {
     int code = networkPostPunch(1, ts.c_str(), "LIVE_TEST");
     Serial.printf("[CMD] Backend HTTP Response: %d\n", code);
   }
+  else if (upperCmd == "RTC") {
+    Serial.printf("[RTC] Status: %s | Local: %s\n", rtcGetStatusString().c_str(), timeGetFormattedLocalTime().c_str());
+  }
+  else if (upperCmd == "OTA" || upperCmd == "OTA_CHECK") {
+    Serial.println("[CMD] Polling AWS IoT Jobs for OTA update...");
+    networkCheckOtaJobs();
+  }
   else {
     Serial.printf("[CMD] Unknown command '%s'. Type 'HELP' for available commands.\n", cmd.c_str());
   }
 }
 
 void setup() {
-  // 1. Initialize Display Layer
-  displayInit();
-  displayPrint("SmartAttendance", "Starting Up...");
-  delay(1000);
+  // 0. OTA rollback / trial boot check (must run first)
+  otaBootCheck();
 
-  // 2. Initialize LittleFS Storage
+  // 1. Initialize Buzzer & Display Layer
+  buzzerInit();
+  displayInit();
+  displayPrint("SmartAttendance", "FW v" FW_VERSION);
+  delay(800);
+
+  // 2. Initialize RTC Clock (shared I2C GPIO 21/22) for immediate offline timekeeping
+  rtcInit();
+
+  // 3. Initialize LittleFS Storage
   storageInit();
 
-  // 3. Initialize R307S Sensor
+  // 4. Initialize R307S Sensor
   if (!fingerprintInit()) {
+    buzzerError();
     displayPrint("Sensor Error", "Check Wiring!");
     while (1) {
       delay(1000);
     }
   }
 
-  // 4. Initialize Network (WiFi, MQTT & NTP)
+  // 5. Initialize Network (WiFi, MQTT, OTA Jobs & NTP)
   networkInit(onEnrollCommandReceived);
 
+  buzzerStartup();
   displayPrint("SmartAttendance", "System Ready");
-  delay(1500);
+  delay(1000);
 }
 
 void loop() {
@@ -342,7 +361,8 @@ void loop() {
       snprintf(punchLog, sizeof(punchLog), "Fingerprint matched: ID #%d (Conf: %d)", scanResult, confidence);
       displayLog("PUNCH", punchLog);
 
-      // Instant UI acknowledgement - zero wait for employee
+      // Instant UI & Buzzer acknowledgement - zero wait for employee
+      buzzerSuccess();
       char punchAck[17];
       snprintf(punchAck, sizeof(punchAck), "Punch Saved #%d", scanResult);
       displayPrint("Attendance OK", punchAck);
@@ -372,6 +392,7 @@ void loop() {
     }
   } else if (scanResult == -2) {
     // Finger was placed on sensor, but no match found in memory
+    buzzerError();
     displayPrint("Not Recognised", "Try Again");
     displayLog("PUNCH", "Fingerprint not recognized.");
     delay(2000);
